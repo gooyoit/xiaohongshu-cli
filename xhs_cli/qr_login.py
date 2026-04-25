@@ -62,7 +62,11 @@ def _emit_status(on_status: callable[[str], None] | None, msg: str) -> None:
     if on_status:
         on_status(msg)
     else:
-        print(msg)
+        try:
+            print(msg)
+        except UnicodeEncodeError:
+            encoding = sys.stdout.encoding or "utf-8"
+            print(msg.encode(encoding, errors="replace").decode(encoding))
 
 
 def _apply_session_cookies(client: XhsClient, payload: dict[str, Any]) -> None:
@@ -346,6 +350,7 @@ def _browser_assisted_qrcode_login(
     _ensure_camoufox_ready()
 
     try:
+        from camoufox import DefaultAddons
         from camoufox.sync_api import Camoufox
     except ImportError as exc:
         raise BrowserQrLoginUnavailable(
@@ -356,7 +361,16 @@ def _browser_assisted_qrcode_login(
 
     _emit_status(on_status, "🔑 Starting browser-assisted QR login...")
 
-    with Camoufox(headless=False) as browser:
+    browser_context = Camoufox(headless=False, exclude_addons=[DefaultAddons.UBO])
+    try:
+        browser = browser_context.__enter__()
+    except Exception as exc:
+        raise BrowserQrLoginUnavailable(
+            "Unable to start the Camoufox browser runtime. "
+            "Run `python -m camoufox fetch` or reinstall camoufox, then try again."
+        ) from exc
+
+    try:
         page = browser.new_page()
 
         def _handle_response(response) -> None:
@@ -441,6 +455,8 @@ def _browser_assisted_qrcode_login(
             _emit_status(on_status, f"👤 User ID: {user_id}")
 
         return cookies
+    finally:
+        browser_context.__exit__(*sys.exc_info())
 
 
 def _http_qrcode_login(

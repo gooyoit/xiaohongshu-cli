@@ -1,7 +1,11 @@
 """Unit tests for QR code login flow."""
 
+import sys
+import types
+
 import pytest
 
+import xhs_cli.qr_login as qr_login_module
 from xhs_cli.command_normalizers import normalize_xhs_user_payload
 from xhs_cli.exceptions import XhsApiError
 from xhs_cli.qr_login import BrowserQrLoginUnavailable, _normalize_browser_cookies, qrcode_login
@@ -217,6 +221,34 @@ def test_qrcode_login_falls_back_when_browser_backend_unavailable(monkeypatch):
         "webId": "webid-http",
         "web_session": "http-session",
     }
+
+
+def test_browser_assisted_qrcode_login_reports_camoufox_startup_failure(monkeypatch):
+    fake_camoufox = types.ModuleType("camoufox")
+    fake_sync_api = types.ModuleType("camoufox.sync_api")
+
+    class FakeDefaultAddons:
+        UBO = "ubo"
+
+    class BrokenCamoufox:
+        launch_options = None
+
+        def __init__(self, **kwargs):
+            self.__class__.launch_options = kwargs
+
+        def __enter__(self):
+            raise RuntimeError("InvalidAddonPath: manifest.json is missing")
+
+    fake_camoufox.DefaultAddons = FakeDefaultAddons
+    fake_sync_api.Camoufox = BrokenCamoufox
+
+    monkeypatch.setattr(qr_login_module, "_ensure_camoufox_ready", lambda: None)
+    monkeypatch.setitem(sys.modules, "camoufox", fake_camoufox)
+    monkeypatch.setitem(sys.modules, "camoufox.sync_api", fake_sync_api)
+
+    with pytest.raises(BrowserQrLoginUnavailable, match="Unable to start the Camoufox browser runtime"):
+        qr_login_module._browser_assisted_qrcode_login(timeout_s=1)
+    assert BrokenCamoufox.launch_options == {"headless": False, "exclude_addons": ["ubo"]}
 
 
 def test_normalize_browser_cookies_uses_allowlist():
