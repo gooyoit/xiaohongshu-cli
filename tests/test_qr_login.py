@@ -251,6 +251,43 @@ def test_browser_assisted_qrcode_login_reports_camoufox_startup_failure(monkeypa
     assert BrokenCamoufox.launch_options == {"headless": False, "exclude_addons": ["ubo"]}
 
 
+def test_browser_assisted_qrcode_login_reports_camoufox_constructor_failure(monkeypatch):
+    fake_camoufox = types.ModuleType("camoufox")
+    fake_sync_api = types.ModuleType("camoufox.sync_api")
+
+    class FakeDefaultAddons:
+        UBO = "ubo"
+
+    class BrokenCamoufox:
+        def __init__(self, **kwargs):
+            raise RuntimeError("InvalidAddonPath: manifest.json is missing")
+
+    fake_camoufox.DefaultAddons = FakeDefaultAddons
+    fake_sync_api.Camoufox = BrokenCamoufox
+
+    monkeypatch.setattr(qr_login_module, "_ensure_camoufox_ready", lambda: None)
+    monkeypatch.setitem(sys.modules, "camoufox", fake_camoufox)
+    monkeypatch.setitem(sys.modules, "camoufox.sync_api", fake_sync_api)
+
+    with pytest.raises(BrowserQrLoginUnavailable, match="Unable to start the Camoufox browser runtime"):
+        qr_login_module._browser_assisted_qrcode_login(timeout_s=1)
+
+
+def test_display_qr_in_terminal_handles_unicode_output_failure(monkeypatch):
+    class BrokenStdout:
+        encoding = "gbk"
+
+        def write(self, value):
+            raise UnicodeEncodeError("gbk", value, 0, 1, "illegal multibyte sequence")
+
+        def flush(self):
+            pass
+
+    monkeypatch.setattr(sys, "stdout", BrokenStdout())
+
+    assert qr_login_module._display_qr_in_terminal("https://example.com/qr") is False
+
+
 def test_normalize_browser_cookies_uses_allowlist():
     cookies = _normalize_browser_cookies([
         {"name": "a1", "value": "a1-value", "domain": ".xiaohongshu.com"},

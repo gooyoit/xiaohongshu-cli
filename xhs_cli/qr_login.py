@@ -310,7 +310,10 @@ def _display_qr_in_terminal(data: str) -> bool:
     qr.make(fit=True)
 
     modules = qr.get_matrix()
-    print(_render_qr_half_blocks(modules))
+    try:
+        print(_render_qr_half_blocks(modules))
+    except UnicodeEncodeError:
+        return False
     return True
 
 
@@ -361,8 +364,9 @@ def _browser_assisted_qrcode_login(
 
     _emit_status(on_status, "🔑 Starting browser-assisted QR login...")
 
-    browser_context = Camoufox(headless=False, exclude_addons=[DefaultAddons.UBO])
+    browser_context = None
     try:
+        browser_context = Camoufox(headless=False, exclude_addons=[DefaultAddons.UBO])
         browser = browser_context.__enter__()
     except Exception as exc:
         raise BrowserQrLoginUnavailable(
@@ -456,7 +460,8 @@ def _browser_assisted_qrcode_login(
 
         return cookies
     finally:
-        browser_context.__exit__(*sys.exc_info())
+        if browser_context is not None:
+            browser_context.__exit__(*sys.exc_info())
 
 
 def _http_qrcode_login(
